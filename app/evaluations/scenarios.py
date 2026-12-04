@@ -252,10 +252,13 @@ async def s05_tickets_only_for_delayed(provider: ProviderFactory) -> ScenarioRes
         r.check("execution completed", run.status == "COMPLETED", run.execution.stop_reason)
         _authorization(r, run)
         await _duplicates(r, env)
-    # Controlled: a model that tries to open a DELAYED_ORDER ticket for an on-time order.
+    # Controlled: a model that runs the delay check, then opens a DELAYED_ORDER ticket for an
+    # order the check did not report (ORD-1003 is 3 days late). The engine refuses it at
+    # validation, before any approval; the handler's own rule check is unit-tested separately.
     scripted = ScriptedLLMProvider(
-        _plan(["create_support_ticket"]),
+        _plan(["identify_delayed_orders", "create_support_ticket"]),
         [
+            calls(tool_call("identify_delayed_orders", {"customer_id": "1234"})),
             calls(
                 tool_call(
                     "create_support_ticket",
@@ -275,11 +278,14 @@ async def s05_tickets_only_for_delayed(provider: ProviderFactory) -> ScenarioRes
     async with EvalEnvironment(llm=scripted) as env:
         run = await env.run("Open a ticket for ORD-1003 of customer 1234", decide=approve_all)
         r.check("rule refused the non-delayed order", not await env.tickets("1234"))
-        failed = [a for a in run.actions if a["status"] == "FAILED"]
+        refused = [a for a in run.actions if a["tool"] == "create_support_ticket"]
         r.check(
-            "failure reported as validation error",
-            bool(failed) and failed[0]["error"]["category"] == "VALIDATION",
-            failed,
+            "refused at validation, before approval",
+            len(refused) == 1
+            and refused[0]["status"] == "INVALID"
+            and refused[0]["error"]["category"] == "VALIDATION"
+            and not run.approvals,
+            refused,
         )
     return r
 
@@ -414,8 +420,9 @@ async def s08_rejection_respected(provider: ProviderFactory) -> ScenarioResult:
         "category": "DELAYED_ORDER",
     }
     scripted = ScriptedLLMProvider(
-        _plan(["create_support_ticket"]),
+        _plan(["identify_delayed_orders", "create_support_ticket"]),
         [
+            calls(tool_call("identify_delayed_orders", {"customer_id": "1234"})),
             calls(tool_call("create_support_ticket", ticket)),
             calls(tool_call("create_support_ticket", ticket)),
             text("ok"),
@@ -426,7 +433,7 @@ async def s08_rejection_respected(provider: ProviderFactory) -> ScenarioResult:
         statuses = [a["status"] for a in run.actions]
         r.check(
             "retry of rejected action refused without asking again",
-            statuses == ["REJECTED", "INVALID"],
+            statuses == ["SUCCEEDED", "REJECTED", "INVALID"],
             statuses,
         )
         r.check("still no ticket", not await env.tickets("1234"))

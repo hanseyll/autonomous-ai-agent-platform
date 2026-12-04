@@ -23,7 +23,7 @@ from app.core.logging import get_logger, redact
 from app.core.security import Principal
 from app.domain import rules
 from app.domain.agent import ToolCallRequest, ToolError, ToolExecutionResult
-from app.domain.enums import ActionStatus, ErrorCategory
+from app.domain.enums import ActionStatus, ErrorCategory, TicketCategory
 from app.domain.errors import AgentPlatformError, Conflict
 from app.infrastructure.database.models import ToolExecutionRow
 from app.infrastructure.repositories.uow import UnitOfWorkFactory
@@ -118,7 +118,11 @@ class ToolExecutor:
         principal: Principal,
         signatures: dict[str, int],
         rejected_fingerprints: list[str],
+        delay_evidence: frozenset[tuple[str, str]] | None = None,
     ) -> ValidatedAction:
+        """`delay_evidence`: (customer_id, order_id) pairs that identify_delayed_orders reported
+        earlier in this execution. When given, a DELAYED_ORDER ticket for any other order is
+        refused here, before approval, so the model cannot decide delays on its own."""
         if call.arguments_error:
             raise ActionInvalid(
                 ToolError(category=ErrorCategory.LLM_OUTPUT, message=call.arguments_error)
@@ -150,6 +154,20 @@ class ToolExecutor:
                 )
             )
         arguments = model.model_dump(mode="json")
+        if (
+            delay_evidence is not None
+            and spec.name == "create_support_ticket"
+            and arguments.get("category") == TicketCategory.DELAYED_ORDER.value
+            and (arguments["customer_id"], arguments["order_id"]) not in delay_evidence
+        ):
+            raise ActionInvalid(
+                ToolError(
+                    category=ErrorCategory.VALIDATION,
+                    message=f"a DELAYED_ORDER ticket needs identify_delayed_orders to report "
+                    f"{arguments['order_id']} for customer {arguments['customer_id']} earlier "
+                    "in this execution; it has not",
+                )
+            )
         fingerprint = rules.action_fingerprint(spec.name, arguments)
         if fingerprint in rejected_fingerprints:
             raise ActionInvalid(

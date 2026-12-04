@@ -19,8 +19,8 @@ That instruction produces a run that:
    from a tool result, not from the model's prose.
 
 It runs fully offline with a deterministic mock model (`LLM_PROVIDER=mock`), or with
-OpenAI (`LLM_PROVIDER=openai`). Against `gpt-4.1-mini` the evaluation passes 11 of 12
-scenarios; the one failure is described in [evaluation](docs/architecture/evaluation.md).
+OpenAI (`LLM_PROVIDER=openai`). Against `gpt-4.1-mini` the evaluation passes 12 of 12
+scenarios; how it got there is in [evaluation](docs/architecture/evaluation.md).
 
 ## Contents
 
@@ -209,7 +209,7 @@ TEST_REDIS_URL=redis://localhost:6381/15 pytest -q
 ```
 
 Last local run (2026-12-03): 103 passed with PostgreSQL and Redis enabled (96 passed, 7 skipped without them); ruff and strict mypy clean; evaluation 12
-of 12 scenarios with the mock provider and 11 of 12 with OpenAI `gpt-4.1-mini`. What that evaluation measures, and what it
+of 12 scenarios with the mock provider and 12 of 12 with OpenAI `gpt-4.1-mini`. What that evaluation measures, and what it
 does not, is in [evaluation](docs/architecture/evaluation.md).
 
 ## Project layout
@@ -235,9 +235,10 @@ docs/              architecture notes and ADRs
 ## Limitations
 
 - **OpenAI verified through the evaluation only.** The 12 scenarios ran against
-  `gpt-4.1-mini` (11 of 12 passed, one sample, no variance measured). With the delay tool
-  disabled, the model still opens delay tickets instead of stopping; the ticket handler's
-  own rule check keeps them correct. The web console has not been driven with OpenAI.
+  `gpt-4.1-mini` (12 of 12 passed, one sample, no variance measured). One rule is met only
+  because the engine enforces it: with the delay tool disabled the model still tries to
+  open delay tickets, and validation refuses them. The web console has not been driven
+  with OpenAI.
 - **The mock model is a rule-based stand-in.** It handles the instruction shapes of the
   demo and the scenarios, not arbitrary language.
 - **Background runs live in the API process.** If the process dies mid-node, those runs

@@ -45,7 +45,10 @@ Every proposed call goes through one path, `ToolExecutor` (`app/agents/executor.
 10. **Timeouts**: per tool (`timeout_s`), per LLM call, and a wall-clock deadline per run.
 11. **Business invariants inside handlers**: the ticket handler re-checks that the order
     belongs to the customer and that it is *actually* delayed by the deterministic rule,
-    regardless of what the model claims.
+    regardless of what the model claims. Before that, validation requires delay evidence:
+    a `DELAYED_ORDER` ticket is refused unless `identify_delayed_orders` reported that
+    customer and order earlier in the same run (added after the OpenAI evaluation showed
+    a prompt rule alone was ignored).
 12. **Error hygiene**: unexpected exceptions reach the model as "internal tool error";
     types go to logs; arguments and outputs are redacted before persistence.
 

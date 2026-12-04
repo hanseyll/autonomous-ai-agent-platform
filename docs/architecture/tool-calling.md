@@ -36,7 +36,11 @@ is delayed when it is still open and the number of days past its promised delive
 is **strictly greater** than the threshold. Delivered and cancelled orders are never
 delayed. The model does not do date arithmetic.
 
-`create_support_ticket` does not trust the model: it re-loads the order, checks it belongs
+Before that, validation refuses a `DELAYED_ORDER` ticket unless `identify_delayed_orders`
+reported that customer and order earlier in the same run, so the model cannot open delay
+tickets on its own judgement even when the delay tool is disabled.
+
+`create_support_ticket` does not trust the model either: it re-loads the order, checks it belongs
 to the customer and that it is delayed by the same rule, then inserts with a dedup key.
 If an open ticket already exists it returns that ticket with `created: false`.
 
@@ -52,7 +56,9 @@ flowchart TD
   D -- no --> X3[INVALID: VALIDATION, field errors]
   D -- yes --> E{principal snapshot has permissions?}
   E -- no --> X4[INVALID: AUTHORIZATION]
-  E -- yes --> F{fingerprint rejected before, or repeated too often?}
+  E -- yes --> E2{delay ticket without delay evidence from this run?}
+  E2 -- yes --> X8[INVALID: VALIDATION, no delay evidence]
+  E2 -- no --> F{fingerprint rejected before, or repeated too often?}
   F -- rejected --> X5[INVALID: AUTHORIZATION, not asked again]
   F -- loop --> X6[stop: loop_detected]
   F -- ok --> G{approval policy}

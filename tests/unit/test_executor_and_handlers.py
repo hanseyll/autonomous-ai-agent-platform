@@ -115,6 +115,49 @@ async def test_disabled_tool_is_unavailable(container: Container) -> None:
     assert info.value.error.category == ErrorCategory.UNAVAILABLE
 
 
+async def test_delay_ticket_needs_evidence_from_the_delay_tool(container: Container) -> None:
+    ex = _executor(container)
+    call = _call("create_support_ticket", _ticket_args("ORD-1001"))
+
+    def validate(evidence: frozenset[tuple[str, str]] | None) -> ValidatedAction:
+        return ex.validate(
+            call, principal=ADMIN, signatures={}, rejected_fingerprints=[], delay_evidence=evidence
+        )
+
+    with pytest.raises(ActionInvalid) as none_reported:
+        validate(frozenset())
+    assert none_reported.value.error.category == ErrorCategory.VALIDATION
+    with pytest.raises(ActionInvalid):  # reported for another customer only
+        validate(frozenset({("5678", "ORD-1001")}))
+    assert validate(frozenset({("1234", "ORD-1001")})).arguments["order_id"] == "ORD-1001"
+    assert validate(None).arguments["order_id"] == "ORD-1001"  # check off (direct callers)
+    general = _call("create_support_ticket", {**_ticket_args("ORD-1003"), "category": "GENERAL"})
+    assert ex.validate(
+        general,
+        principal=ADMIN,
+        signatures={},
+        rejected_fingerprints=[],
+        delay_evidence=frozenset(),
+    )
+
+
+def test_delay_evidence_comes_only_from_successful_delay_checks() -> None:
+    from app.agents.nodes import delay_evidence
+
+    def action(tool: str, status: str, output: dict[str, Any] | None) -> dict[str, Any]:
+        return {"tool": tool, "status": status, "output": output}
+
+    report = {"customer_id": "1234", "delayed_orders": [{"order_id": "ORD-1001"}]}
+    state: Any = {
+        "actions": [
+            action("identify_delayed_orders", "SUCCEEDED", report),
+            action("identify_delayed_orders", "FAILED", {**report, "customer_id": "9012"}),
+            action("get_customer_orders", "SUCCEEDED", {**report, "customer_id": "5678"}),
+        ]
+    }
+    assert delay_evidence(state) == frozenset({("1234", "ORD-1001")})
+
+
 # ------------------------------------------------------------------ retry policy
 async def test_idempotent_transient_failures_are_retried(container: Container) -> None:
     attempts = {"n": 0}

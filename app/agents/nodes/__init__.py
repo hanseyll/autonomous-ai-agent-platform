@@ -97,6 +97,18 @@ class AgentRuntime:
     uow_factory: UnitOfWorkFactory
 
 
+def delay_evidence(state: AgentState) -> frozenset[tuple[str, str]]:
+    """(customer_id, order_id) pairs that identify_delayed_orders reported in this run."""
+    pairs: set[tuple[str, str]] = set()
+    for a in state["actions"]:
+        out = a.get("output")
+        if a["tool"] != "identify_delayed_orders" or a.get("status") != "SUCCEEDED" or not out:
+            continue
+        for d in out.get("delayed_orders", []):
+            pairs.add((str(out["customer_id"]), str(d["order_id"])))
+    return frozenset(pairs)
+
+
 def _stop(reason: str, error: ToolError | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {"stop_reason": reason}
     if error is not None:
@@ -296,6 +308,7 @@ class AgentNodes:
                 principal=principal,
                 signatures=state["signatures"],
                 rejected_fingerprints=state["rejected_fingerprints"],
+                delay_evidence=delay_evidence(state),
             )
         except ActionInvalid as exc:
             counters["invalid_actions"] += 1
