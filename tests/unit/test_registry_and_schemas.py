@@ -184,5 +184,6 @@ def test_parse_tool_call(raw: str, error: str | None) -> None:
 
 def test_cost_estimate() -> None:
     assert estimate_cost_usd("gpt-4.1-mini", 1_000_000, 1_000_000) == pytest.approx(2.0)
+    assert estimate_cost_usd("gpt-4.1-mini-2025-04-14", 1_000_000, 0) == pytest.approx(0.4)
     assert estimate_cost_usd("unknown-model", 10, 10) == 0.0
     assert estimate_cost_usd("x", 1_000_000, 0, {"x": {"input": 1.0, "output": 0}}) == 1.0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -54,6 +55,9 @@ DEFAULT_PRICING_USD_PER_1M: dict[str, dict[str, float]] = {
 }
 
 
+_SNAPSHOT_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}$")
+
+
 def estimate_cost_usd(
     model: str,
     prompt_tokens: int,
@@ -61,7 +65,8 @@ def estimate_cost_usd(
     overrides: dict[str, dict[str, float]] | None = None,
 ) -> float:
     table = {**DEFAULT_PRICING_USD_PER_1M, **(overrides or {})}
-    price = table.get(model)
+    # Providers report dated snapshots ("gpt-4.1-mini-2025-04-14"); price them as the base model.
+    price = table.get(model) or table.get(_SNAPSHOT_SUFFIX.sub("", model))
     if price is None:
         return 0.0  # unknown model: reported as 0 and flagged by `cost_known` in metrics
     return round(
