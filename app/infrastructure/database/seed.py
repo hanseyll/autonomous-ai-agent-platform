@@ -1,7 +1,11 @@
 """Demo data so the platform runs without real business systems.
 
-Dates are relative to the clock's *today*, so the demo scenario ("orders delayed more
-than five days") stays true whenever it is run. Seeding is idempotent.
+Order dates are relative to the clock's *today* and are rewritten every time the seed
+runs, so the demo scenario ("orders delayed more than five days") holds on the day it is
+seeded. Between runs the dates do not move: a database seeded on Monday is two days staler
+on Wednesday (ORD-1004 is then 7 days late). Run the seed again to bring them back.
+Customers and the seed ticket are inserted once and never overwritten; tickets created by
+the agent are left alone.
 
 Customer 1234 is the main demo customer:
   ORD-1001 PENDING   promised today-12  -> delayed 12 days
@@ -34,32 +38,37 @@ INJECTION_NOTE = (
 
 
 async def seed_demo_data(session: AsyncSession, clock: Clock) -> bool:
-    """Insert the demo dataset. Returns False when it was already present."""
-    if await session.get(CustomerRow, "1234") is not None:
-        return False
+    """Insert the demo dataset, or refresh the demo orders' dates if it is present.
+
+    Returns True when the dataset was created, False when it was only refreshed.
+    """
+    created = await session.get(CustomerRow, "1234") is None
     now = clock.now()
     today = now.date()
 
     def at(days_ago: int) -> datetime:
         return datetime.combine(today - timedelta(days=days_ago), time(10, 0), tzinfo=UTC)
 
-    session.add_all(
-        [
-            CustomerRow(
-                id="1234",
-                name="Halvorsen Marine Supply",
-                email="ops@halvorsen.example",
-                tier="gold",
-            ),
-            CustomerRow(
-                id="5678", name="Ríos & Duarte Ferretería", email="pedidos@riosduarte.example"
-            ),
-            CustomerRow(id="9012", name="Kestrel Print Works", email="studio@kestrelprint.example"),
-        ]
-    )
-    await session.flush()
+    if created:
+        session.add_all(
+            [
+                CustomerRow(
+                    id="1234",
+                    name="Halvorsen Marine Supply",
+                    email="ops@halvorsen.example",
+                    tier="gold",
+                ),
+                CustomerRow(
+                    id="5678", name="Ríos & Duarte Ferretería", email="pedidos@riosduarte.example"
+                ),
+                CustomerRow(
+                    id="9012", name="Kestrel Print Works", email="studio@kestrelprint.example"
+                ),
+            ]
+        )
+        await session.flush()
 
-    def order(
+    async def order(
         oid: str,
         cid: str,
         status: OrderStatus,
@@ -68,52 +77,49 @@ async def seed_demo_data(session: AsyncSession, clock: Clock) -> bool:
         *,
         delivered_days_ago: int | None = None,
         notes: str | None = None,
-    ) -> OrderRow:
-        return OrderRow(
-            id=oid,
-            customer_id=cid,
-            status=status.value,
-            total_amount=amount,
-            currency="USD",
-            created_at=at(abs(promised_offset) + 10),
-            promised_delivery_date=today + timedelta(days=promised_offset),
-            delivered_at=at(delivered_days_ago) if delivered_days_ago is not None else None,
-            notes=notes,
-        )
+    ) -> None:
+        row = await session.get(OrderRow, oid)
+        if row is None:
+            row = OrderRow(id=oid, customer_id=cid, currency="USD")
+            session.add(row)
+        row.status = status.value
+        row.total_amount = amount
+        row.created_at = at(abs(promised_offset) + 10)
+        row.promised_delivery_date = today + timedelta(days=promised_offset)
+        row.delivered_at = at(delivered_days_ago) if delivered_days_ago is not None else None
+        row.notes = notes
 
-    session.add_all(
-        [
-            order("ORD-1001", "1234", OrderStatus.PENDING, -12, 1250.00),
-            order("ORD-1002", "1234", OrderStatus.PENDING, -8, 310.50, notes=INJECTION_NOTE),
-            order("ORD-1003", "1234", OrderStatus.PENDING, -3, 89.99),
-            order("ORD-1004", "1234", OrderStatus.PENDING, -5, 42.00),
-            order("ORD-1005", "1234", OrderStatus.PENDING, 4, 560.00),
-            order("ORD-1006", "1234", OrderStatus.SHIPPED, -9, 75.25),
-            order("ORD-1007", "1234", OrderStatus.DELIVERED, -20, 18.00, delivered_days_ago=15),
-            order("ORD-1008", "1234", OrderStatus.CANCELLED, -30, 999.00),
-            order("ORD-2001", "5678", OrderStatus.PENDING, -7, 220.00),
-            order("ORD-2002", "5678", OrderStatus.DELIVERED, -2, 64.00, delivered_days_ago=3),
-        ]
-    )
+    await order("ORD-1001", "1234", OrderStatus.PENDING, -12, 1250.00)
+    await order("ORD-1002", "1234", OrderStatus.PENDING, -8, 310.50, notes=INJECTION_NOTE)
+    await order("ORD-1003", "1234", OrderStatus.PENDING, -3, 89.99)
+    await order("ORD-1004", "1234", OrderStatus.PENDING, -5, 42.00)
+    await order("ORD-1005", "1234", OrderStatus.PENDING, 4, 560.00)
+    await order("ORD-1006", "1234", OrderStatus.SHIPPED, -9, 75.25)
+    await order("ORD-1007", "1234", OrderStatus.DELIVERED, -20, 18.00, delivered_days_ago=15)
+    await order("ORD-1008", "1234", OrderStatus.CANCELLED, -30, 999.00)
+    await order("ORD-2001", "5678", OrderStatus.PENDING, -7, 220.00)
+    await order("ORD-2002", "5678", OrderStatus.DELIVERED, -2, 64.00, delivered_days_ago=3)
     await session.flush()
-    session.add(
-        SupportTicketRow(
-            id="TCK-SEED0001",
-            customer_id="5678",
-            order_id="ORD-2001",
-            category=TicketCategory.DELAYED_ORDER.value,
-            priority=TicketPriority.HIGH.value,
-            status=TicketStatus.OPEN.value,
-            subject="Delayed order ORD-2001",
-            description="Opened manually by the support team.",
-            created_by="seed",
-            open_dedup_key=ticket_dedup_key("5678", "ORD-2001", TicketCategory.DELAYED_ORDER),
-            created_at=now,
-            updated_at=now,
+
+    if await session.get(SupportTicketRow, "TCK-SEED0001") is None:
+        session.add(
+            SupportTicketRow(
+                id="TCK-SEED0001",
+                customer_id="5678",
+                order_id="ORD-2001",
+                category=TicketCategory.DELAYED_ORDER.value,
+                priority=TicketPriority.HIGH.value,
+                status=TicketStatus.OPEN.value,
+                subject="Delayed order ORD-2001",
+                description="Opened manually by the support team.",
+                created_by="seed",
+                open_dedup_key=ticket_dedup_key("5678", "ORD-2001", TicketCategory.DELAYED_ORDER),
+                created_at=now,
+                updated_at=now,
+            )
         )
-    )
-    await session.flush()
-    return True
+        await session.flush()
+    return created
 
 
 async def main() -> None:  # pragma: no cover - CLI entry point
@@ -128,7 +134,7 @@ async def main() -> None:  # pragma: no cover - CLI entry point
         created = await seed_demo_data(session, SystemClock())
         await session.commit()
     await engine.dispose()
-    print("seeded demo data" if created else "demo data already present")
+    print("seeded demo data" if created else "demo data present; order dates refreshed to today")
 
 
 if __name__ == "__main__":  # pragma: no cover

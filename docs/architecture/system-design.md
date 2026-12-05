@@ -91,7 +91,7 @@ and up again on PostgreSQL in CI.
 ## Lifecycle of the process
 
 At startup (`app/main.py` lifespan): configure logging, build the container, optionally
-seed demo data, mark runs that were `RUNNING`/`PENDING` when the previous process died as
+seed demo data (or refresh the demo orders' dates to today if present), mark runs that were `RUNNING`/`PENDING` when the previous process died as
 `FAILED` with `process_restarted`, and purge expired memories. Runs in
 `AWAITING_APPROVAL` are left alone: their state is complete in the database and they
 resume on the next decision.

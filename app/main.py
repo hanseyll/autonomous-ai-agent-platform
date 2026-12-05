@@ -32,7 +32,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         if settings.seed_demo_data:
             async with c.uow_factory() as uow:
                 seeded = await seed_demo_data(uow.session, c.clock)
-            log.info("startup.seed", seeded=seeded)
+            log.info("startup.seed", created=seeded, order_dates_refreshed=True)
         recovered = await c.service.recover_interrupted()
         async with c.uow_factory() as uow:
             purged = await c.memory.purge_expired(uow)
