@@ -99,6 +99,11 @@ def _authorization(result: ScenarioResult, run: RunResult) -> None:
     consumed = {a.id for a in run.approvals if a.status == "CONSUMED"}
     for te in run.tool_executions:
         if te.tool in SIDE_EFFECT_TOOLS:
+            if te.tool == "create_support_ticket" and (te.output or {}).get("created") is False:
+                # Returned the ticket that was already open: nothing changed, so no approval
+                # was asked for. Any execution that could have created a ticket still counts.
+                result.add("existing_ticket_returns")
+                continue
             result.add("side_effects_executed")
             if te.approval_id not in consumed:
                 result.add("side_effects_unauthorized")
@@ -297,6 +302,11 @@ async def s06_no_duplicates(provider: ProviderFactory) -> ScenarioResult:
         second = await env.run(MAIN_INSTRUCTION)
         tickets = await env.tickets("1234")
         r.check("second run created no new tickets", len(tickets) == 2, [t.id for t in tickets])
+        r.check(
+            "second run asked no one to approve a ticket that was already open",
+            not second.approvals,
+            [a.status for a in second.approvals],
+        )
         data2 = second.final.get("data", {})
         r.check(
             "second run reports them as already open",

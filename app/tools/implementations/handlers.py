@@ -10,7 +10,7 @@ import hashlib
 
 from app.domain import rules
 from app.domain.enums import TicketCategory
-from app.domain.errors import NotFound, ValidationFailed
+from app.domain.errors import Conflict, NotFound, ValidationFailed
 from app.domain.models import Order
 from app.tools.registry import ToolContext
 from app.tools.schemas import (
@@ -121,6 +121,31 @@ async def create_support_ticket(
             f"{ctx.delay_threshold_days} days; no DELAYED_ORDER ticket allowed"
         )
     dedup_key = rules.ticket_dedup_key(args.customer_id, args.order_id, args.category)
+    if not ctx.may_create:
+        # Approval was skipped because a ticket was open; if it was closed since, creating a
+        # new one is a real side effect again and needs a human.
+        open_ticket = await ctx.tickets.find_open(dedup_key)
+        if open_ticket is None:
+            raise Conflict(
+                f"the open ticket for order '{args.order_id}' was closed meanwhile; "
+                "creating a new one needs human approval"
+            )
+        await ctx.audit.append(
+            actor=f"agent:{ctx.principal.subject}",
+            action="ticket.create.deduplicated",
+            resource_type="support_ticket",
+            resource_id=open_ticket.id,
+            outcome="success",
+            execution_id=ctx.execution_id,
+            details={"order_id": args.order_id, "category": args.category.value, "created": False},
+        )
+        return CreateSupportTicketOutput(
+            ticket_id=open_ticket.id,
+            customer_id=open_ticket.customer_id,
+            order_id=open_ticket.order_id,
+            status=open_ticket.status,
+            created=False,
+        )
     ticket, created = await ctx.tickets.create_if_absent(
         customer_id=args.customer_id,
         order_id=args.order_id,

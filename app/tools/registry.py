@@ -33,6 +33,9 @@ class ToolContext:
     audit: AuditLog
     idempotency_key: str
     delay_threshold_days: int = 5
+    # False when the call skipped human approval because the outcome was "return the ticket
+    # that is already open": a handler must then not create anything new.
+    may_create: bool = True
 
 
 Handler = Callable[[Any, ToolContext], Awaitable[BaseModel]]

@@ -14,7 +14,7 @@ That instruction produces a run that:
 3. proposes one `create_support_ticket` per delayed order, and **pauses**: each ticket
    needs an approver's decision, bound to the exact arguments shown;
 4. after approval, creates each ticket once (a second run reports the ones already open
-   instead of duplicating them);
+   instead of duplicating them, and does not ask anyone to approve those);
 5. re-reads the tickets (`get_ticket_status`) and writes a summary in which every id comes
    from a tool result, not from the model's prose.
 
@@ -208,7 +208,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://agent:agent@localhost:5434/agent_test \
 TEST_REDIS_URL=redis://localhost:6381/15 pytest -q
 ```
 
-Last local run (2026-12-03): 103 passed with PostgreSQL and Redis enabled (96 passed, 7 skipped without them); ruff and strict mypy clean; evaluation 12
+Last local run (2026-12-05): 106 passed with PostgreSQL and Redis enabled (99 passed, 7 skipped without them); ruff and strict mypy clean; evaluation 12
 of 12 scenarios with the mock provider and 12 of 12 with OpenAI `gpt-4.1-mini`. What that evaluation measures, and what it
 does not, is in [evaluation](docs/architecture/evaluation.md).
 

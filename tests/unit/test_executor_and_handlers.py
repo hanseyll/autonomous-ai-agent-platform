@@ -334,6 +334,60 @@ async def test_ticket_handler_invariants(container: Container) -> None:
     assert "ticket.create" in audit and "ticket.create.deduplicated" in audit
 
 
+async def test_return_only_ticket_call_never_creates(container: Container) -> None:
+    """may_create=False is used when approval was skipped because a ticket was open."""
+    ex = _executor(container)
+    eid = await _make_execution(container)
+
+    async def run(cid: str, *, may_create: bool) -> Any:
+        a = _validate(ex, _call("create_support_ticket", _ticket_args(), cid))
+        return await ex.execute(
+            a, execution_id=eid, principal=ADMIN, approval_id=None, may_create=may_create
+        )
+
+    # No open ticket: return-only mode refuses instead of creating one without approval.
+    refused = await run("a", may_create=False)
+    assert refused.error is not None and refused.error.category == ErrorCategory.CONFLICT
+    assert not await _open_tickets(container)
+
+    created = await run("b", may_create=True)
+    assert created.output is not None and created.output["created"] is True
+    eid2 = await _make_execution(container, "exec-2")
+    a2 = _validate(ex, _call("create_support_ticket", _ticket_args(), "c"))
+    returned = await ex.execute(
+        a2, execution_id=eid2, principal=ADMIN, approval_id=None, may_create=False
+    )
+    assert returned.output is not None and returned.output["created"] is False
+    assert returned.output["ticket_id"] == created.output["ticket_id"]
+
+    # The ticket is closed between the check and the call: still nothing is created.
+    async with container.uow_factory() as uow:
+        await uow.tickets.close(created.output["ticket_id"])
+    eid3 = await _make_execution(container, "exec-3")
+    a3 = _validate(ex, _call("create_support_ticket", _ticket_args(), "d"))
+    closed = await ex.execute(
+        a3, execution_id=eid3, principal=ADMIN, approval_id=None, may_create=False
+    )
+    assert closed.error is not None and closed.error.category == ErrorCategory.CONFLICT
+    assert not await _open_tickets(container)
+
+
+async def _open_tickets(c: Container) -> list[Any]:
+    """Open tickets of customer 1234 (the seed has one for 5678)."""
+    from sqlalchemy import select
+
+    from app.infrastructure.database.models import SupportTicketRow
+
+    async with c.uow_factory() as uow:
+        rows = await uow.session.scalars(
+            select(SupportTicketRow).where(
+                SupportTicketRow.open_dedup_key.is_not(None),
+                SupportTicketRow.customer_id == "1234",
+            )
+        )
+        return list(rows.all())
+
+
 async def _audit(c: Container) -> list[Any]:
     from sqlalchemy import select
 

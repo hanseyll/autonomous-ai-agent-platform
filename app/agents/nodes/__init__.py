@@ -13,7 +13,7 @@ from app.agents.executor import ActionInvalid, ToolExecutor, ValidatedAction, pa
 from app.agents.planner import Planner
 from app.agents.prompts import SYSTEM_PROMPT, plan_message, tool_result_message, user_message
 from app.agents.state import AgentState, Counters, upsert_action
-from app.approvals.policy import approval_policy
+from app.approvals.policy import ApprovalDecision, approval_policy
 from app.core.clock import Clock
 from app.core.config import Settings
 from app.core.security import Principal
@@ -32,6 +32,7 @@ from app.domain.enums import (
     ErrorCategory,
     ExecutionStatus,
     RiskLevel,
+    TicketCategory,
 )
 from app.domain.errors import AgentPlatformError, Conflict, LLMOutputError, LLMUnavailable
 from app.infrastructure.database.models import ApprovalRequestRow
@@ -347,6 +348,23 @@ class AgentNodes:
             min_risk=self.rt.settings.approval_min_risk,
             planned_tools=state.get("planned_tools", []),
         )
+        existing_only = False
+        if decision.required and action.spec.name == "create_support_ticket":
+            # A ticket that is already open makes this call a read: the handler would only
+            # return it. Do not ask a human to approve a no-op; run it in return-only mode.
+            args = action.arguments
+            open_ticket = await uow.tickets.find_open(
+                rules.ticket_dedup_key(
+                    args["customer_id"], args["order_id"], TicketCategory(args["category"])
+                )
+            )
+            if open_ticket is not None:
+                existing_only = True
+                decision = ApprovalDecision(
+                    False,
+                    f"ticket {open_ticket.id} is already open for this order; the call only "
+                    "returns it and cannot create a new one",
+                )
         current = {
             "call": call.model_dump(mode="json"),
             "tool": action.spec.name,
@@ -355,6 +373,7 @@ class AgentNodes:
             "risk": action.spec.risk_level.value,
             "needs_approval": decision.required,
             "approval_reason": decision.reason,
+            "existing_only": existing_only,
             "approval_id": None,
             "status": ActionStatus.PLANNED.value,
         }
@@ -479,6 +498,7 @@ class AgentNodes:
                     execution_id=state["execution_id"],
                     principal=principal,
                     approval_id=approval_id if cur.get("needs_approval") else None,
+                    may_create=not cur.get("existing_only", False),
                 )
             except Conflict as exc:
                 result = self._failed_result(call, cur, ErrorCategory.CONFLICT, exc.message)

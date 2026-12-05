@@ -195,6 +195,7 @@ class ToolExecutor:
         execution_id: str,
         principal: Principal,
         approval_id: str | None,
+        may_create: bool = True,
     ) -> ToolExecutionResult:
         spec = action.spec
         key = rules.tool_idempotency_key(execution_id, spec.name, action.arguments)
@@ -272,6 +273,7 @@ class ToolExecutor:
                         audit=uow.audit,
                         idempotency_key=key,
                         delay_threshold_days=self._threshold,
+                        may_create=may_create,
                     )
                     validated = spec.input_model.model_validate(action.arguments)
                     result = await asyncio.wait_for(

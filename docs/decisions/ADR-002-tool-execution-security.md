@@ -29,6 +29,10 @@ Every proposed call goes through one path, `ToolExecutor` (`app/agents/executor.
 6. **Approval policy** (`app/approvals/policy.py`): risk ≥ `APPROVAL_MIN_RISK` needs a human;
    a side-effecting tool that was not in the plan also needs a human. Reads are `LOW`,
    ticket creation is `MEDIUM` or `HIGH` by `TICKET_RISK_LEVEL`, notifications are `HIGH`.
+   Exception: if an open ticket already exists for the same customer, order and category,
+   the call can only return it, so no approval is asked for. It then runs in return-only
+   mode (`ToolContext.may_create=False`): if the ticket was closed in between, the handler
+   refuses with a conflict instead of creating one without approval.
 7. **Approval consumption**: before the handler runs, the approval is moved
    `APPROVED → CONSUMED` by a conditional `UPDATE ... WHERE status='APPROVED' AND
    action_fingerprint=:fp`. If the row count is 0 (already used, rejected, expired, or

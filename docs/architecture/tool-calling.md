@@ -66,6 +66,8 @@ flowchart TD
   H -- approved --> I[consume approval: APPROVED→CONSUMED where fingerprint matches]
   H -- rejected --> X7[REJECTED, model told]
   G -- auto --> J
+  G -- open ticket exists --> J2[skip approval; return-only: never creates]
+  J2 --> J
   I --> J{idempotency key already SUCCEEDED?}
   J -- yes --> K[return stored result]
   J -- no --> L[run handler with timeout]
