@@ -1,0 +1,33 @@
+# Render Blueprint for a public demo: one web service (API + web console) on the free plan,
+# PostgreSQL on Neon. Step-by-step guide: docs/deployment.md.
+# Secrets (DATABASE_URL, API_KEYS, OPENAI_API_KEY) are entered in the Render dashboard when
+# the Blueprint is created; they are never stored in this repository.
+services:
+  - type: web
+    name: agent-platform
+    runtime: docker
+    plan: free
+    region: virginia  # keep it next to the Neon region (aws-us-east-1)
+    dockerfilePath: ./Dockerfile
+    # Migrate, then serve. Render does not run dockerCommand through a shell, so it is a
+    # plain command without quotes or &&.
+    dockerCommand: sh ./scripts/start-web.sh
+    healthCheckPath: /api/v1/health
+    autoDeploy: true  # every push to main redeploys
+    envVars:
+      - key: APP_ENV
+        value: production  # refuses the local demo keys and keys under 32 characters
+      - key: PORT
+        value: "8000"
+      - key: DATABASE_URL  # Neon connection string; postgres:// with sslmode is accepted
+        sync: false
+      - key: API_KEYS  # subject:role[+role]:key, comma separated; see docs/deployment.md
+        sync: false
+      - key: LLM_PROVIDER
+        value: mock  # switch to openai only with OPENAI_API_KEY set and a spending limit
+      - key: SEED_DEMO_DATA
+        value: "true"  # seeds once, then refreshes the demo orders' dates at every start
+      - key: EXPOSE_METRICS
+        value: "false"  # /metrics has no authentication
+      - key: LOG_JSON
+        value: "true"

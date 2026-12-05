@@ -120,5 +120,9 @@ lint, strict mypy, the full test suite against PostgreSQL and Redis service cont
 the migration round trip, the evaluation report (uploaded as an artifact), the frontend
 build and the Docker build.
 
+The same image also runs as one web service (`render.yaml`): it carries the built console in
+`/app/static`, FastAPI serves it after the API routes, and `scripts/start-web.sh` migrates
+before starting. See [deployment](../deployment.md).
+
 Scaling past one API instance needs Redis (already supported) and a durable job queue for
 background runs (not built; see the README's limitations).

@@ -7,12 +7,14 @@ never logged, persisted or returned by the API.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.domain.enums import RiskLevel
+
+PRODUCTION_MIN_KEY_CHARS = 32
 
 
 class Settings(BaseSettings):
@@ -63,6 +65,13 @@ class Settings(BaseSettings):
     api_keys: SecretStr = SecretStr("")
     rate_limit_per_minute: int = Field(default=30, ge=1)
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Prometheus /metrics is unauthenticated; turn it off where the API is public.
+    expose_metrics: bool = True
+
+    # --- web console -------------------------------------------------------------------
+    # Directory with the built React console (index.html + assets). Empty -> API only.
+    # The Docker image sets it; in docker-compose nginx serves the console instead.
+    static_dir: str = ""
 
     # --- memory ------------------------------------------------------------------------
     memory_retention_days: int = Field(default=30, ge=1, le=3650)
@@ -73,6 +82,53 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _asyncpg_url(cls, value: str) -> str:
+        """Accept the URLs hosted PostgreSQL providers hand out (Neon, Render, Supabase).
+
+        `postgres://` and `postgresql://` get the asyncpg driver; libpq-only query
+        parameters are translated (`sslmode` -> `ssl`) or dropped (`channel_binding`),
+        because asyncpg rejects them.
+        """
+        scheme, sep, rest = value.partition("://")
+        if not sep or scheme not in {"postgres", "postgresql", "postgresql+asyncpg"}:
+            return value
+        base, _, query = rest.partition("?")
+        params: list[str] = []
+        for pair in filter(None, query.split("&")):
+            key, _, val = pair.partition("=")
+            if key == "channel_binding":
+                continue
+            params.append(f"ssl={val}" if key == "sslmode" else pair)
+        url = f"postgresql+asyncpg://{base}"
+        return f"{url}?{'&'.join(params)}" if params else url
+
+    @model_validator(mode="after")
+    def _production_guards(self) -> Self:
+        """Refuse to start in production with settings that are only safe locally."""
+        if self.app_env != "production":
+            return self
+        keys = [
+            item.strip().split(":", 2)
+            for item in self.api_keys.get_secret_value().split(",")
+            if item.strip()
+        ]
+        if not keys:
+            raise ValueError("APP_ENV=production requires API_KEYS")
+        for parts in keys:
+            key = parts[2] if len(parts) == 3 else ""
+            if key.startswith("local-demo-"):
+                raise ValueError("APP_ENV=production refuses the local demo API keys")
+            if len(key) < PRODUCTION_MIN_KEY_CHARS:
+                raise ValueError(
+                    f"APP_ENV=production needs API keys of at least {PRODUCTION_MIN_KEY_CHARS} "
+                    "characters"
+                )
+        if self.llm_provider == "openai" and not self.openai_configured:
+            raise ValueError("LLM_PROVIDER=openai requires OPENAI_API_KEY")
+        return self
 
     @property
     def openai_configured(self) -> bool:

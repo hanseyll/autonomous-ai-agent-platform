@@ -29,6 +29,7 @@ scenarios; how it got there is in [evaluation](docs/architecture/evaluation.md).
 - [API](#api)
 - [Tools](#tools)
 - [Configuration](#configuration)
+- [Deploy](#deploy)
 - [Tests, lint and evaluation](#tests-lint-and-evaluation)
 - [Project layout](#project-layout)
 - [Limitations](#limitations)
@@ -193,6 +194,17 @@ The ones that matter most:
 | `DISABLED_TOOLS` | empty | Comma-separated tool names to switch off. |
 | `MEMORY_RETENTION_DAYS` | 30 | Long-term memory expiry. |
 | `EXECUTION_MODE` | `background` | `inline` runs the graph inside the request (used by tests). |
+| `APP_ENV` | `development` | `production` turns on the startup guards in [deployment](docs/deployment.md). |
+| `STATIC_DIR` | empty (`/app/static` in the image) | Built console served by the API; empty means API only. |
+| `EXPOSE_METRICS` | `true` | `false` removes the unauthenticated `/metrics` endpoint. |
+| `SEED_DEMO_DATA` | `false` | Seed at startup, or refresh the demo orders' dates if already seeded. |
+
+## Deploy
+
+`render.yaml` deploys one web service on Render's free plan (API and console from the same
+Docker image, migrations at start) with PostgreSQL on Neon. In production the API refuses
+the local demo keys and short keys, and the Blueprint uses the mock model. Steps, guards
+and free-plan limits are in [deployment](docs/deployment.md).
 
 ## Tests, lint and evaluation
 
@@ -237,11 +249,11 @@ docs/              architecture notes and ADRs
 
 ## Limitations
 
-- **OpenAI verified through the evaluation only.** The 12 scenarios ran against
-  `gpt-4.1-mini` (12 of 12 passed, one sample, no variance measured). One rule is met only
-  because the engine enforces it: with the delay tool disabled the model still tries to
-  open delay tickets, and validation refuses them. The web console has not been driven
-  with OpenAI.
+- **OpenAI checked with one sample.** The 12 scenarios ran against `gpt-4.1-mini` (12 of
+  12 passed, one sample, no variance measured), and the console's delayed-orders example
+  was run end to end with it (about $0.006 per run). One rule is met only because the
+  engine enforces it: with the delay tool disabled the model still tries to open delay
+  tickets, and validation refuses them.
 - **The mock model is a rule-based stand-in.** It handles the instruction shapes of the
   demo and the scenarios, not arbitrary language.
 - **Background runs live in the API process.** If the process dies mid-node, those runs
