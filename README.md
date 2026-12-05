@@ -223,7 +223,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://agent:agent@localhost:5434/agent_test \
 TEST_REDIS_URL=redis://localhost:6381/15 pytest -q
 ```
 
-Last local run (2026-12-05): 108 passed with PostgreSQL and Redis enabled (101 passed, 7 skipped without them); ruff and strict mypy clean; evaluation 12
+Last local run (2026-12-05): 122 passed with PostgreSQL and Redis enabled (115 passed, 7 skipped without them); ruff and strict mypy clean; evaluation 12
 of 12 scenarios with the mock provider and 12 of 12 with OpenAI `gpt-4.1-mini`. What that evaluation measures, and what it
 does not, is in [evaluation](docs/architecture/evaluation.md).
 
